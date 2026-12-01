@@ -1,5 +1,13 @@
+// The typed client for the backend's HTTP API: the shapes it sends and receives, and one
+// function per endpoint. Vite proxies `/api` and `/health` to the backend on :8000.
+
+/**
+ * A field of the axis registry: Language, Narrative, Consciousness, Philosophy, Affective
+ * or Stylistic.
+ */
 export type FieldCode = 'L' | 'N' | 'C' | 'P' | 'A' | 'S'
 
+/** One of the 30 axes, as `GET /api/axes` returns it. */
 export interface AxisDef {
   id: string
   field: FieldCode
@@ -11,12 +19,14 @@ export interface AxisDef {
   watch_for: string[]
 }
 
+/** One axis's score in a rating: the value, and the rater's confidence from 1 to 5. */
 export interface AxisScore {
   axis_id: string
   value: number
   confidence: number
 }
 
+/** A complete rating of one segment by one rater. */
 export interface Rating {
   segment_id: string
   rater_id: string
@@ -26,6 +36,7 @@ export interface Rating {
   created_at: string
 }
 
+/** A stored rating, with the segment it belongs to and the segment's word count. */
 export interface RateResponse {
   rating: Rating
   segment_id: string
@@ -53,12 +64,25 @@ async function detail(res: Response): Promise<string> {
   return `HTTP ${res.status}`
 }
 
+/**
+ * Fetches the 30-axis registry.
+ *
+ * @returns The axes, in field order.
+ * @throws {@link Error} If the request fails, with the server's detail as its message.
+ */
 export async function fetchAxes(): Promise<AxisDef[]> {
   const res = await fetch('/api/axes')
   if (!res.ok) throw new Error(await detail(res))
   return (await res.json()) as AxisDef[]
 }
 
+/**
+ * Rates pasted prose with a model rater, and stores the segment and its rating.
+ *
+ * @param body - The text, an optional title or segment id, and the rater.
+ * @returns The rating, the segment's id and its word count.
+ * @throws {@link Error} If the request fails, with the server's detail as its message.
+ */
 export async function rateSegment(body: {
   text: string
   title?: string
@@ -74,6 +98,7 @@ export async function rateSegment(body: {
   return (await res.json()) as RateResponse
 }
 
+/** One corpus segment in the list: its id, word count, source and raters. */
 export interface SegmentSummary {
   id: string
   word_count: number | null
@@ -82,6 +107,9 @@ export interface SegmentSummary {
   rating_count: number
 }
 
+/**
+ * One corpus segment in full: its text and frontmatter, with every rating stored for it.
+ */
 export interface SegmentDetail {
   id: string
   text: string
@@ -92,12 +120,26 @@ export interface SegmentDetail {
   [key: string]: unknown
 }
 
+/**
+ * Fetches the corpus segments.
+ *
+ * @returns One summary per segment, in id order.
+ * @throws {@link Error} If the request fails, with the server's detail as its message.
+ */
 export async function fetchSegments(): Promise<SegmentSummary[]> {
   const res = await fetch('/api/segments')
   if (!res.ok) throw new Error(await detail(res))
   return (await res.json()) as SegmentSummary[]
 }
 
+/**
+ * Fetches one segment in full.
+ *
+ * @param id - The segment's id.
+ * @returns The segment.
+ * @throws {@link Error} If the request fails (404 when there is no such segment), with
+ *   the server's detail as its message.
+ */
 export async function fetchSegment(id: string): Promise<SegmentDetail> {
   const res = await fetch(`/api/segments/${encodeURIComponent(id)}`)
   if (!res.ok) throw new Error(await detail(res))
@@ -105,6 +147,13 @@ export async function fetchSegment(id: string): Promise<SegmentDetail> {
 }
 
 /* M7: a human rating of an existing corpus segment (no model call) */
+/**
+ * Stores a human rating of an existing corpus segment.
+ *
+ * @param body - The segment, the rater's handle, and a score for every axis.
+ * @returns The stored rating, the segment's id and its word count.
+ * @throws {@link Error} If the request fails, with the server's detail as its message.
+ */
 export async function rateManual(body: {
   segment_id: string
   rater_name: string
@@ -121,6 +170,9 @@ export async function rateManual(body: {
 
 /* --- M3: the coordinate system --- */
 
+/**
+ * A locked factor of C-space: its derived label, explained variance and top-loading axes.
+ */
 export interface CFactor {
   id: string
   label: string
@@ -128,6 +180,7 @@ export interface CFactor {
   top_axes: [string, number][]
 }
 
+/** A fitted segment's place on the C-space map. */
 export interface CSpacePoint {
   segment_id: string
   profile: string | null
@@ -135,6 +188,7 @@ export interface CSpacePoint {
   coords: number[]
 }
 
+/** The fitted C-space map: its factors, the residual, and every fitted segment. */
 export interface CSpace {
   factors: CFactor[]
   residual: number
@@ -142,24 +196,41 @@ export interface CSpace {
   points: CSpacePoint[]
 }
 
+/** A fitted segment near a projected one, by distance in raw score space. */
 export interface CNeighbor {
   segment_id: string
   distance: number
   profile: string | null
 }
 
+/** A segment projected into C-space, with its nearest fitted neighbours. */
 export interface SegmentProjection {
   segment_id: string
   vector: { coords: number[]; residual: number }
   neighbors: CNeighbor[]
 }
 
+/**
+ * Fetches the fitted C-space map.
+ *
+ * @returns The map.
+ * @throws {@link Error} If the request fails (409 before a projection is fitted), with
+ *   the server's detail as its message.
+ */
 export async function fetchCSpace(): Promise<CSpace> {
   const res = await fetch('/api/cspace')
   if (!res.ok) throw new Error(await detail(res))
   return (await res.json()) as CSpace
 }
 
+/**
+ * Projects a rated segment into C-space.
+ *
+ * @param segmentId - The segment.
+ * @param k - How many neighbours to return.
+ * @returns The segment's vector and its nearest neighbours.
+ * @throws {@link Error} If the request fails, with the server's detail as its message.
+ */
 export async function fetchProjection(segmentId: string, k = 5): Promise<SegmentProjection> {
   const res = await fetch(`/api/segments/${encodeURIComponent(segmentId)}/projection?k=${k}`)
   if (!res.ok) throw new Error(await detail(res))
@@ -168,6 +239,7 @@ export async function fetchProjection(segmentId: string, k = 5): Promise<Segment
 
 /* --- M4: the generative engine --- */
 
+/** The engine's five operator dials, each 0 to 1, and an optional style seed. */
 export interface EngineDials {
   c1: number
   c2: number
@@ -177,6 +249,7 @@ export interface EngineDials {
   style_seed?: string | null
 }
 
+/** A named starting point for the dials. */
 export interface EnginePreset {
   id: string
   name: string
@@ -184,6 +257,7 @@ export interface EnginePreset {
   dials: EngineDials
 }
 
+/** One rendered paragraph, with the state that produced it. */
 export interface EngineParagraph {
   index: number
   phase: string
@@ -194,6 +268,7 @@ export interface EngineParagraph {
   memory_note: string | null
 }
 
+/** The rules the dials compiled to, as the renderer received them. */
 export interface ConstraintSpec {
   bands: Record<string, string>
   rules: Record<string, string[]>
@@ -204,6 +279,7 @@ export interface ConstraintSpec {
   style_seed: string | null
 }
 
+/** One engine run: its inputs, the compiled rules, the world, and every paragraph. */
 export interface GenerationRun {
   dials: EngineDials
   spec: ConstraintSpec
@@ -212,12 +288,25 @@ export interface GenerationRun {
   paragraphs: EngineParagraph[]
 }
 
+/**
+ * Fetches the dial presets.
+ *
+ * @returns The presets.
+ * @throws {@link Error} If the request fails, with the server's detail as its message.
+ */
 export async function fetchPresets(): Promise<EnginePreset[]> {
   const res = await fetch('/api/presets')
   if (!res.ok) throw new Error(await detail(res))
   return (await res.json()) as EnginePreset[]
 }
 
+/**
+ * Generates prose from the dials.
+ *
+ * @param body - The dials, the situation, and the paragraph count (1 to 8).
+ * @returns The run.
+ * @throws {@link Error} If the request fails, with the server's detail as its message.
+ */
 export async function generateProse(body: {
   dials: EngineDials
   situation: string

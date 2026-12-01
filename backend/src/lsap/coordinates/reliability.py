@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import sys
+from typing import Any, cast
 
 import numpy as np
 from sklearn.decomposition import PCA
@@ -32,9 +33,17 @@ from lsap.instrument.schema import AxisDef, load_axes, load_axes_version
 
 
 def _average_ranks(x: np.ndarray) -> np.ndarray:
-    """1-based ranks with tied values sharing their average rank — the standard Spearman
-    convention. Ordinal 1–7 scores are almost all ties, so the tie rule is not a detail:
-    breaking ties by position (argsort of argsort) moved rho by up to 0.17 on real data."""
+    """1-based ranks, tied values sharing their average rank (the Spearman convention).
+
+    Ordinal 1–7 scores are almost all ties, so the tie rule is not a detail: breaking ties
+    by position (argsort of argsort) moved rho by up to 0.17 on real data.
+
+    Args:
+        x: The values.
+
+    Returns:
+        Each value's rank.
+    """
     x = np.asarray(x, dtype=float)
     order = np.argsort(x, kind="mergesort")
     ranks = np.empty(len(x), dtype=float)
@@ -44,7 +53,15 @@ def _average_ranks(x: np.ndarray) -> np.ndarray:
 
 
 def _spearman(a: np.ndarray, b: np.ndarray) -> float:
-    """Spearman rho = Pearson on average ranks. Returns 0.0 when either side is constant."""
+    """Spearman rho: Pearson on average ranks.
+
+    Args:
+        a: One rater's scores.
+        b: The other's, on the same segments.
+
+    Returns:
+        Rho; 0.0 when either side is constant.
+    """
     return _pearson(_average_ranks(a), _average_ranks(b))
 
 
@@ -55,7 +72,16 @@ def _pearson(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def scalar_axis_agreement(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
-    """Agreement between two raters on one ordinal (1–7) axis across segments."""
+    """Agreement between two raters on one ordinal (1–7) axis across segments.
+
+    Args:
+        a: One rater's scores.
+        b: The other's, on the same segments.
+
+    Returns:
+        Spearman and Pearson correlation, weighted kappa, the mean absolute difference,
+        and the within-1 rate.
+    """
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
     diff = np.abs(a - b)
@@ -73,7 +99,15 @@ def scalar_axis_agreement(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
 
 
 def forced_choice_agreement(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
-    """Agreement on one nominal forced-choice axis (values are 1-based option indices)."""
+    """Agreement on one nominal forced-choice axis (values are 1-based option indices).
+
+    Args:
+        a: One rater's choices.
+        b: The other's, on the same segments.
+
+    Returns:
+        The exact-match rate and Cohen's kappa.
+    """
     a = np.asarray(a, dtype=int)
     b = np.asarray(b, dtype=int)
     try:
@@ -84,11 +118,30 @@ def forced_choice_agreement(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
 
 
 def correlation_matrix(m: np.ndarray) -> np.ndarray:
-    """Pearson correlation across columns (axes) of a segments×axes matrix."""
-    return np.corrcoef(m, rowvar=False)
+    """Pearson correlation across columns (axes) of a segments×axes matrix.
+
+    Args:
+        m: The matrix.
+
+    Returns:
+        The axes×axes correlation matrix.
+    """
+    return cast(np.ndarray, np.corrcoef(m, rowvar=False))
 
 
-def redundant_pairs(corr: np.ndarray, ids: list[str], threshold: float = 0.8) -> list[tuple]:
+def redundant_pairs(
+    corr: np.ndarray, ids: list[str], threshold: float = 0.8
+) -> list[tuple[str, str, float]]:
+    """Find the axis pairs that correlate at or beyond a threshold, of either sign.
+
+    Args:
+        corr: The axes×axes correlation matrix.
+        ids: The axes, in matrix order.
+        threshold: The smallest |r| that counts.
+
+    Returns:
+        Each pair with its r, strongest first.
+    """
     out: list[tuple[str, str, float]] = []
     n = len(ids)
     for i in range(n):
@@ -99,9 +152,17 @@ def redundant_pairs(corr: np.ndarray, ids: list[str], threshold: float = 0.8) ->
     return sorted(out, key=lambda t: -abs(t[2]))
 
 
-def run_pca(m: np.ndarray, ids: list[str]) -> dict:
-    """PCA over a segments×axes matrix (standardized). Returns explained variance and the
-    top-loading axes per component — the emergent latent-factor structure."""
+def run_pca(m: np.ndarray, ids: list[str]) -> dict[str, Any]:
+    """PCA over a standardized segments×axes matrix: the emergent latent-factor structure.
+
+    Args:
+        m: The matrix.
+        ids: The axes, in column order.
+
+    Returns:
+        The explained variance per component and its running total, how many components
+        reach 80% and 90%, and each component's top-loading axes.
+    """
     x = StandardScaler().fit_transform(m)
     pca = PCA().fit(x)
     evr = pca.explained_variance_ratio_
@@ -121,9 +182,18 @@ def run_pca(m: np.ndarray, ids: list[str]) -> dict:
 
 
 def _match_components(a: np.ndarray, b: np.ndarray) -> list[float]:
-    """Greedily match rows of `b` (components × axes) to rows of `a` by |Pearson r| over
-    the axis loadings, each row used once. A PCA component's sign and order are
-    arbitrary, so matching is by absolute correlation. Returns |r| per row of `a`."""
+    """Greedily match rows of `b` to rows of `a` by |Pearson r| over the axis loadings.
+
+    Rows are components × axes, and each is used once. A PCA component's sign and order
+    are arbitrary, so matching is by absolute correlation.
+
+    Args:
+        a: One fit's loadings.
+        b: The other's.
+
+    Returns:
+        The |r| of each row of `a` with its match.
+    """
     taken: set[int] = set()
     out: list[float] = []
     for i in range(a.shape[0]):
@@ -141,12 +211,22 @@ def _match_components(a: np.ndarray, b: np.ndarray) -> list[float]:
 
 def split_half_stability(
     m: np.ndarray, *, n_components: int = 5, n_splits: int = 20, seed: int = 0
-) -> dict:
+) -> dict[str, Any]:
     """Fit PCA on two random halves of the segments and correlate the loadings (M6).
 
     Averaged over `n_splits` random splits (seeded — no wall-clock randomness). High
     mean |r| on the top components means the factor structure is not an artifact of
     which half of the corpus you look at; low means the fit is not yet stable at this n.
+
+    Args:
+        m: The segments×axes matrix.
+        n_components: How many components to compare.
+        n_splits: How many random splits to average over.
+        seed: The random seed.
+
+    Returns:
+        The mean |r| per component and overall, with the split settings; an `error` entry
+        when there are too few segments.
     """
     x = np.asarray(m, dtype=float)
     n = x.shape[0]
@@ -181,10 +261,10 @@ def origin_generalization(
     n_components: int = 5,
     n_splits: int = 200,
     seed: int = 0,
-) -> dict | None:
-    """Do factors fitted on the majority origin describe the minority as well as they
-    describe held-out majority segments (M6)?
+) -> dict[str, Any] | None:
+    """Test whether factors fitted on the majority origin describe the minority too (M6).
 
+    That is, whether they describe it as well as they describe held-out majority segments.
     An out-of-sample test, because the in-sample one cannot fail: loadings fitted on the
     majority alone always resemble loadings fitted on majority + a small minority, since
     most of the rows are shared. Here each seeded split holds out as many majority
@@ -196,6 +276,19 @@ def origin_generalization(
     Extremity confounds the raw gap (segments near the centroid are proportionally
     noisier and captured less), so a second gap restricts the held-out majority to the
     minority's own extremity range. Small minority n: indicative, not conclusive.
+
+    Args:
+        m: The segments×axes matrix.
+        origins: Each segment's origin, in row order.
+        axis_ids: The axes, in column order.
+        n_components: How many factors to fit.
+        n_splits: How many seeded splits.
+        seed: The random seed.
+
+    Returns:
+        The share captured in the held-out majority and in the minority, the raw and
+        extremity-matched gaps, and the axes the minority sits furthest off on; None when
+        the minority or the majority is too small to test.
     """
     counts = {o: origins.count(o) for o in set(origins)}
     if len(counts) < 2:
@@ -210,6 +303,12 @@ def origin_generalization(
         return None
 
     rng = np.random.default_rng(seed)
+    hold_cap: list[float]
+    min_cap: list[float]
+    hold_norm: list[float]
+    hold_seg: list[float]
+    min_norm: list[float]
+    min_seg: list[float]
     hold_cap, min_cap = [], []  # pooled capture per split
     hold_norm, hold_seg, min_norm, min_seg = [], [], [], []  # per-segment, for matching
     for _ in range(n_splits):
@@ -238,7 +337,7 @@ def origin_generalization(
     offsets = mnr.mean(axis=0) - maj.mean(axis=0)
     order = np.argsort(-np.abs(offsets))[:5]
 
-    def _summary(a: np.ndarray) -> dict:
+    def _summary(a: np.ndarray) -> dict[str, Any]:
         lo, hi = np.percentile(a, [5, 95])
         return {"mean": round(float(a.mean()), 3), "p05": round(float(lo), 3),
                 "p95": round(float(hi), 3)}
@@ -258,9 +357,21 @@ def origin_generalization(
     }
 
 
-def twin_consistency(m: np.ndarray, seg_ids: list[str], pairs: dict[str, str]) -> dict:
+def twin_consistency(
+    m: np.ndarray, seg_ids: list[str], pairs: dict[str, str | None]
+) -> dict[str, Any]:
     """Mean |Δ| between twin segments (same target profile) vs. the all-pairs baseline.
-    `pairs` maps segment_id → pair_group; a group with 2 members is a twin pair."""
+
+    `pairs` maps segment_id → pair_group; a group with 2 members is a twin pair.
+
+    Args:
+        m: The segments×axes matrix.
+        seg_ids: The segments, in row order.
+        pairs: Each segment's pair group; None for none.
+
+    Returns:
+        The twin-pair count, the mean twin and all-pairs distances, and each twin distance.
+    """
     idx = {sid: i for i, sid in enumerate(seg_ids)}
     groups: dict[str, list[str]] = {}
     for sid, g in pairs.items():
@@ -291,18 +402,28 @@ def load_rater_matrices(
     source: str = "pilot",
     axes_version: int | None = None,
     only_segments: set[str] | None = None,
-) -> tuple[list[str], dict[str, np.ndarray], dict[str, np.ndarray], dict[str, dict]]:
+) -> tuple[list[str], dict[str, np.ndarray], dict[str, np.ndarray], dict[str, dict[str, Any]]]:
     """Load value + confidence matrices per rater over the pilot segments.
 
-    Returns (segment_ids, values_by_rater, confidence_by_rater, meta_by_segment), where
-    each matrix is segments×axes aligned to `segment_ids` and the axis order. Only segments
-    whose frontmatter `source` matches (the pilot marker) are included. Selection is
-    **newest-wins** per (rater, segment) — first-wins would silently ignore every
-    re-rating — within ONE `axes_version` cohort (default: the registry's current
+    Each matrix is segments×axes, aligned to the segment ids and the axis order. Only
+    segments whose frontmatter `source` matches (the pilot marker) are included.
+    Selection is **newest-wins** per (rater, segment) — first-wins would silently ignore
+    every re-rating — within ONE `axes_version` cohort (default: the registry's current
     version); re-anchored cohorts are never pooled. Segments unrated under that version
     stay NaN. `only_segments` restricts to a given set — used to compare two anchor
-    cohorts over the segments they share, so corpus growth can't masquerade as an
-    anchor effect."""
+    cohorts over the segments they share, so corpus growth can't masquerade as an anchor
+    effect.
+
+    Args:
+        axes: The axis registry, in column order.
+        source: The frontmatter `source` to load.
+        axes_version: The anchor cohort; defaults to the registry's current version.
+        only_segments: The segments to restrict to; None for all.
+
+    Returns:
+        The segment ids, the value and confidence matrices by rater, and each segment's
+        metadata (profile, pair, origin) by id.
+    """
     if axes_version is None:
         axes_version = load_axes_version()
     axis_ids = [a.id for a in axes]
@@ -310,7 +431,7 @@ def load_rater_matrices(
     seg_ids = sorted(
         s["id"] for s in segs if only_segments is None or s["id"] in only_segments
     )
-    meta: dict[str, dict] = {}
+    meta: dict[str, dict[str, Any]] = {}
     vals: dict[str, dict[str, dict[str, int]]] = {}
     confs: dict[str, dict[str, dict[str, int]]] = {}
     for sid in seg_ids:
@@ -349,7 +470,23 @@ def build_report(
     axes_version: int | None = None,
     only_segments: set[str] | None = None,
     only_raters: set[str] | None = None,
-) -> dict:
+) -> dict[str, Any]:
+    """Build the reliability report for one anchor cohort.
+
+    It holds per-axis agreement for every rater pair, the consensus correlation
+    structure, PCA, split-half stability, twin consistency, origin generalization, and
+    human↔model divergence.
+
+    Args:
+        axes: The axis registry.
+        source: The frontmatter `source` to report on.
+        axes_version: The anchor cohort; defaults to the registry's current version.
+        only_segments: The segments to restrict to; None for all.
+        only_raters: The raters to restrict to; None for all.
+
+    Returns:
+        The report; with an `error` entry when there are fewer than two raters or segments.
+    """
     if axes_version is None:
         axes_version = load_axes_version()
     seg_ids, values, confidence, meta = load_rater_matrices(
@@ -364,7 +501,7 @@ def build_report(
     names = {a.id: a.name for a in axes}
     scalar_ids = [a.id for a in axes if a.kind == "scalar"]
 
-    report: dict = {
+    report: dict[str, Any] = {
         "n_segments": len(seg_ids),
         "axes_version": axes_version,
         "raters": raters,
@@ -382,9 +519,20 @@ def build_report(
     ]
     report["rater_pairs"] = [f"{r1} vs {r2}" for r1, r2 in pairs]
 
-    def _pairwise(aid: str, r1: str, r2: str) -> dict | None:
-        """Agreement over the segments BOTH raters scored (pairwise-complete), so a rater
-        who covered only part of the corpus — a human scoring 8 of n — still counts."""
+    def _pairwise(aid: str, r1: str, r2: str) -> dict[str, Any] | None:
+        """Agreement over the segments BOTH raters scored (pairwise-complete).
+
+        That way a rater who covered only part of the corpus — a human scoring 8 of n —
+        still counts.
+
+        Args:
+            aid: The axis.
+            r1: One rater.
+            r2: The other.
+
+        Returns:
+            The agreement measures, or None when the two share fewer than two segments.
+        """
         j = col[aid]
         a, b = values[r1][:, j], values[r2][:, j]
         both = ~np.isnan(a) & ~np.isnan(b)
@@ -396,16 +544,16 @@ def build_report(
         return m
 
     # per-axis agreement, one entry per rater pair + an n-weighted headline across pairs
-    agree: dict[str, dict] = {}
+    agree: dict[str, dict[str, Any]] = {}
     for aid in axis_ids:
-        per_pair: dict[str, dict] = {}
+        per_pair: dict[str, dict[str, Any]] = {}
         for r1, r2 in pairs:
             m = _pairwise(aid, r1, r2)
             if m is not None:
                 per_pair[f"{r1} vs {r2}"] = m
         conf_all = np.concatenate([confidence[r][:, col[aid]] for r in raters])
         conf_ok = conf_all[~np.isnan(conf_all)]
-        entry: dict = {
+        entry: dict[str, Any] = {
             "name": names[aid],
             "kind": kind[aid],
             "mean_confidence": round(float(conf_ok.mean()), 2) if conf_ok.size else float("nan"),
@@ -483,15 +631,25 @@ def build_report(
     return report
 
 
-def human_model_divergence(agree: dict, raters: list[str]) -> dict | None:
-    """Per human-vs-model rater pair, the axes ranked by disagreement (1 − primary
-    agreement over the segments both rated). None when no human rater is present.
-    Charter P2: divergence is data, not error — this names it, it does not fix it."""
+def human_model_divergence(agree: dict[str, Any], raters: list[str]) -> dict[str, Any] | None:
+    """Per human-vs-model rater pair, the axes ranked by disagreement.
+
+    Disagreement is 1 − primary agreement over the segments both rated. Charter P2:
+    divergence is data, not error — this names it, it does not fix it.
+
+    Args:
+        agree: The report's per-axis agreement, with each rater pair's measures.
+        raters: Every rater in the report.
+
+    Returns:
+        Each human-vs-model pair's axes, least agreement first; None when no human
+        rater is present.
+    """
     humans = [r for r in raters if r.startswith("human:")]
     models = [r for r in raters if not r.startswith("human:")]
     if not humans or not models:
         return None
-    out: dict[str, list] = {}
+    out: dict[str, list[dict[str, Any]]] = {}
     for h in humans:
         for mdl in models:
             key = f"{h} vs {mdl}"
@@ -513,7 +671,15 @@ def human_model_divergence(agree: dict, raters: list[str]) -> dict | None:
     return out or None
 
 
-def format_report(report: dict) -> str:
+def format_report(report: dict[str, Any]) -> str:
+    """Render a report as the plain-text summary the CLI prints and saves.
+
+    Args:
+        report: The report.
+
+    Returns:
+        The text; a one-line message when the report is an error.
+    """
     if report.get("error"):
         return f"Reliability: {report['error']} (segments={report.get('n_segments')})."
     lines = [
@@ -631,7 +797,14 @@ def format_report(report: dict) -> str:
 
 
 def available_versions(*, source: str = "pilot") -> list[int]:
-    """Distinct `axes_version` cohorts present across the source segments' ratings."""
+    """Distinct `axes_version` cohorts present across the source segments' ratings.
+
+    Args:
+        source: The frontmatter `source` to look in.
+
+    Returns:
+        The versions, ascending.
+    """
     versions: set[int] = set()
     for s in storage.list_segments():
         if s.get("source") != source:
@@ -642,7 +815,15 @@ def available_versions(*, source: str = "pilot") -> list[int]:
 
 
 def segments_rated_under(version: int, *, source: str = "pilot") -> set[str]:
-    """Segments with at least 2 raters under `version` — the comparable set."""
+    """Segments with at least 2 raters under `version` — the comparable set.
+
+    Args:
+        version: The anchor cohort.
+        source: The frontmatter `source` to look in.
+
+    Returns:
+        The segment ids.
+    """
     out: set[str] = set()
     for s in storage.list_segments():
         if s.get("source") != source:
@@ -652,10 +833,21 @@ def segments_rated_under(version: int, *, source: str = "pilot") -> set[str]:
     return out
 
 
-def compare_reports(before: dict, after: dict) -> dict:
-    """Per-axis primary agreement (within-1 / exact-match) side by side across two
-    axes_version cohorts. A drop > 0.10 on any axis is flagged — the M5 gate."""
-    axes_cmp: dict[str, dict] = {}
+def compare_reports(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Per-axis primary agreement, side by side across two axes_version cohorts.
+
+    Primary agreement is within-1 for scalar axes and exact match for forced choice. A
+    drop > 0.10 on any axis is flagged — the M5 gate.
+
+    Args:
+        before: The older cohort's report.
+        after: The newer cohort's report.
+
+    Returns:
+        Both versions, the segment count, each axis's before, after and delta, and the
+        regressions.
+    """
+    axes_cmp: dict[str, dict[str, Any]] = {}
     regressions: list[str] = []
     for aid, m_new in after.get("axis_agreement", {}).items():
         m_old = before.get("axis_agreement", {}).get(aid, {})
@@ -680,7 +872,15 @@ def compare_reports(before: dict, after: dict) -> dict:
     }
 
 
-def format_comparison(cmp: dict) -> str:
+def format_comparison(cmp: dict[str, Any]) -> str:
+    """Render a before/after comparison as plain text.
+
+    Args:
+        cmp: The comparison.
+
+    Returns:
+        The text.
+    """
     v_old, v_new = cmp["before_axes_version"], cmp["after_axes_version"]
     lines = [
         "",
@@ -702,8 +902,13 @@ def format_comparison(cmp: dict) -> str:
 
 
 def main() -> None:
+    """Print the reliability report, with a before/after view when an older cohort exists.
+
+    The comparison holds segments and raters fixed across the two cohorts. The report is
+    also written to `reliability/report.md`, and its numbers to `reliability/metrics.json`.
+    """
     try:  # Windows consoles default to cp1252; the report is UTF-8.
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     except Exception:  # noqa: BLE001
         pass
     axes = load_axes()

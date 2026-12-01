@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import {
   fetchAxes,
   fetchCSpace,
@@ -20,7 +20,11 @@ const RATERS = [
   { id: 'claude-haiku-4-5', label: 'Haiku 4.5 (fast)' },
 ]
 
-export default function App() {
+/**
+ * The app: the Instrument tab (rate a passage by model or by hand, see its scores and its
+ * place in C-space) and the Engine tab.
+ */
+export default function App(): ReactElement {
   const [axes, setAxes] = useState<AxisDef[] | null>(null)
   const [axesError, setAxesError] = useState<string | null>(null)
   const [text, setText] = useState('')

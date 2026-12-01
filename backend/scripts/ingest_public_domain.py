@@ -16,13 +16,25 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from lsap import storage
 
 
-def write_segment(seg: dict, *, force: bool) -> tuple[str, str]:
+def write_segment(seg: dict[str, Any], *, force: bool) -> tuple[str, str]:
+    """Write one public-domain segment to the corpus.
+
+    A segment must be 900 to 1,500 words long.
+
+    Args:
+        seg: The segment: its id, text and provenance.
+        force: Whether to overwrite a segment already there.
+
+    Returns:
+        The segment's id and what happened: written, skipped or rejected.
+    """
     d = storage.corpus_dir()
     d.mkdir(parents=True, exist_ok=True)
     fp = d / f"{seg['id']}.md"
@@ -50,6 +62,11 @@ def write_segment(seg: dict, *, force: bool) -> tuple[str, str]:
 
 
 def main() -> None:
+    """Ingest the public-domain segments in a JSON file into the corpus.
+
+    Raises:
+        SystemExit: If the file holds no segments.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("segments_json")
     ap.add_argument("--force", action="store_true")

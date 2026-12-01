@@ -14,6 +14,7 @@ import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from typing import Any
 
 import anthropic
 
@@ -21,7 +22,7 @@ from lsap.config import settings
 from lsap.engine.compiler import Dials
 from lsap.engine.runtime import GenerationRun, generate
 from lsap.instrument import rater
-from lsap.instrument.schema import load_axes
+from lsap.instrument.schema import Rating, load_axes
 
 # Axes each dial is *supposed* to move, for a directional check.
 EXPECTED: dict[str, list[str]] = {
@@ -39,7 +40,15 @@ def _client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=settings.anthropic_api_key)
 
 
-def prose_stats(run: GenerationRun) -> dict:
+def prose_stats(run: GenerationRun) -> dict[str, Any]:
+    """Measure a run's prose: its words, its sentences and the mean sentence length.
+
+    Args:
+        run: The run.
+
+    Returns:
+        The word and sentence counts, and the mean words per sentence.
+    """
     text = " ".join(p.text for p in run.paragraphs)
     sentences = [s for s in re.split(r"[.!?]+", text) if s.strip()]
     words = text.split()
@@ -51,8 +60,9 @@ def prose_stats(run: GenerationRun) -> dict:
 
 
 def main() -> None:
+    """Generate with one dial low and then high, re-rate both, and print the differences."""
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     except Exception:  # noqa: BLE001
         pass
 
@@ -69,7 +79,7 @@ def main() -> None:
 
     axes = load_axes()
     client = _client()
-    base = {"c1": 0.4, "c2": 0.4, "c3": 0.4, "c4": 0.4, "c5": 0.4}
+    base: dict[str, Any] = {"c1": 0.4, "c2": 0.4, "c3": 0.4, "c4": 0.4, "c5": 0.4}
 
     def run_one(level: float) -> GenerationRun:
         dials = Dials(**{**base, args.dial: level})
@@ -95,7 +105,7 @@ def main() -> None:
     print("\nre-rating both through the instrument (one-way)…", flush=True)
     now = datetime.now(UTC).isoformat()
 
-    def rate_one(tag_run):
+    def rate_one(tag_run: tuple[str, GenerationRun]) -> tuple[str, Rating]:
         tag, run = tag_run
         text = "\n\n".join(p.text for p in run.paragraphs)
         return tag, rater.rate(

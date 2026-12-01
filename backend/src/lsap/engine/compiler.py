@@ -25,7 +25,16 @@ _PHASE_BASE = {"establishment": 0.5, "drift": 1.5, "pressure": 3.0, "breakdown":
 
 
 class Dials(BaseModel):
-    """The only input the UI sends the engine."""
+    """The only input the UI sends the engine.
+
+    Attributes:
+        c1: Compression (operator B1), 0 to 1.
+        c2: Temporal structure (B2), 0 to 1.
+        c3: Interiorization (B3), 0 to 1.
+        c4: (De)stabilization (B4), 0 to 1.
+        c5: Affective amplification (B5), 0 to 1.
+        style_seed: A style note passed through to the renderer's prompt, if any.
+    """
 
     c1: float = Field(ge=0.0, le=1.0)  # compression (operator B1)
     c2: float = Field(ge=0.0, le=1.0)  # temporal structure (B2)
@@ -36,7 +45,17 @@ class Dials(BaseModel):
 
 
 class ConstraintSpec(BaseModel):
-    """Compiled, renderer-facing rules. No prose adjectives — only instructions."""
+    """Compiled, renderer-facing rules. No prose adjectives — only instructions.
+
+    Attributes:
+        bands: Each dial's band.
+        rules: The rendering rules for each dial's band, and for the derived B6.
+        agential_pressure: The band of B6, the derived sixth operator (blueprint §8).
+        perception: The point-of-view filter (PL).
+        registers: The language registers to rotate through (LR).
+        phases: The phase curve the paragraphs follow.
+        style_seed: The dials' style note, passed through.
+    """
 
     bands: dict[str, Band]
     rules: dict[str, list[str]]
@@ -48,6 +67,14 @@ class ConstraintSpec(BaseModel):
 
 
 def to_band(v: float) -> Band:
+    """Map a dial's value onto its band: low, med, high or extreme.
+
+    Args:
+        v: The dial's value, 0 to 1.
+
+    Returns:
+        The band.
+    """
     if v < 0.25:
         return "low"
     if v < 0.55:
@@ -58,6 +85,14 @@ def to_band(v: float) -> Band:
 
 
 def to_bands(d: Dials) -> dict[str, Band]:
+    """Band every dial.
+
+    Args:
+        d: The dials.
+
+    Returns:
+        Each dial's band, by name.
+    """
     return {k: to_band(getattr(d, k)) for k in ("c1", "c2", "c3", "c4", "c5")}
 
 
@@ -120,13 +155,29 @@ _RULES: dict[str, dict[Band, list[str]]] = {
 
 
 def agential_pressure(d: Dials) -> Band:
-    """B6 is not a slider — it emerges. High destabilization plus a *blocked* temporal
-    structure (low c2) is what turns an unstable state into a trap (blueprint §8)."""
+    """B6 is not a slider — it emerges.
+
+    High destabilization plus a *blocked* temporal structure (low c2) is what turns an
+    unstable state into a trap (blueprint §8).
+
+    Args:
+        d: The dials.
+
+    Returns:
+        The pressure's band.
+    """
     return to_band((d.c4 + (1.0 - d.c2)) / 2.0)
 
 
 def perception_filter(d: Dials) -> str:
-    """The PL filter: how the point of view distorts the world state."""
+    """The PL filter: how the point of view distorts the world state.
+
+    Args:
+        d: The dials.
+
+    Returns:
+        The filter, as an instruction to the renderer.
+    """
     if d.c4 >= 0.7:
         return "modernist (fragmented cognition; the scene will not hold still)"
     if d.c3 >= 0.6 and d.c5 >= 0.6:
@@ -139,7 +190,14 @@ def perception_filter(d: Dials) -> str:
 
 
 def register_palette(d: Dials) -> list[str]:
-    """The LR palette. At least two, so the rotation rule always has somewhere to go."""
+    """The LR palette. At least two, so the rotation rule always has somewhere to go.
+
+    Args:
+        d: The dials.
+
+    Returns:
+        The registers to rotate through.
+    """
     out: list[str] = []
     if d.c1 >= 0.6:
         out.append("elevated literary")
@@ -158,13 +216,28 @@ def register_palette(d: Dials) -> list[str]:
 
 
 def phase_energy(phase: str, c5: float) -> float:
-    """Emotional-field level (0–5) for a phase, scaled by the affect dial."""
+    """Emotional-field level (0–5) for a phase, scaled by the affect dial.
+
+    Args:
+        phase: The phase.
+        c5: The affective-amplification dial, 0 to 1.
+
+    Returns:
+        The level.
+    """
     base = _PHASE_BASE.get(phase, 1.0)
     return round(min(5.0, max(0.0, base * (0.5 + c5))), 1)
 
 
 def compile_constraints(d: Dials) -> ConstraintSpec:
-    """Dials -> renderer-facing rules. Pure and deterministic."""
+    """Dials -> renderer-facing rules. Pure and deterministic.
+
+    Args:
+        d: The dials.
+
+    Returns:
+        The compiled rules.
+    """
     bands = to_bands(d)
     b6 = agential_pressure(d)
     rules = {dial: list(_RULES[dial][band]) for dial, band in bands.items()}

@@ -1,11 +1,24 @@
+import type { ReactElement } from 'react'
 import { FIELD_NAMES, FIELD_ORDER, type AxisDef, type Rating } from '../api'
+
+/** Props for {@link ScoresView}. */
+export interface ScoresViewProps {
+  /** The axis registry. */
+  axes: AxisDef[]
+  /** The rating to show. */
+  rating: Rating
+}
 
 function confidenceDots(c: number): string {
   const n = Math.max(0, Math.min(5, c))
   return '●'.repeat(n) + '○'.repeat(5 - n)
 }
 
-export function ScoresView({ axes, rating }: { axes: AxisDef[]; rating: Rating }) {
+/**
+ * A rating's scores, grouped by field, each with its confidence, and a banner when the
+ * rating is flagged for review.
+ */
+export function ScoresView({ axes, rating }: ScoresViewProps): ReactElement {
   const scoreById = new Map(rating.scores.map((s) => [s.axis_id, s]))
 
   return (

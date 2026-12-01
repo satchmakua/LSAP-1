@@ -35,15 +35,27 @@ class EngineError(RuntimeError):
     """Generation could not be produced (no key, refusal, empty render)."""
 
 
+# The docstring is part of the schema the model fills in (`seed_world`), so it stays as
+# written: listing the fields in it would change what the model is asked for.
 class WorldState(BaseModel):
-    """WS — ground truth. Concrete and unemotional, per the blueprint."""
+    """WS — ground truth. Concrete and unemotional, per the blueprint."""  # noqa: DOC601, DOC603
 
     facts: list[str]
     objects: list[str]
 
 
 class Paragraph(BaseModel):
-    """One rendered step, carrying the state that produced it."""
+    """One rendered step, carrying the state that produced it.
+
+    Attributes:
+        index: Its position, from 0.
+        phase: The phase it renders.
+        language_register: The register it is written in.
+        emotional_energy: The emotional-field level, 0 to 5.
+        text: The prose.
+        objects_seen: The world's objects it mentions.
+        memory_note: The memory note it was given, if any.
+    """
 
     index: int
     phase: str
@@ -55,6 +67,15 @@ class Paragraph(BaseModel):
 
 
 class GenerationRun(BaseModel):
+    """One engine run: its inputs, the compiled rules, the world, and every paragraph.
+
+    Attributes:
+        dials: The dials it ran with.
+        spec: The rules they compiled to.
+        situation: The situation it was given.
+        world: The seeded world state.
+        paragraphs: The rendered paragraphs, in order.
+    """
     dials: Dials
     spec: ConstraintSpec
     situation: str
@@ -66,7 +87,15 @@ class GenerationRun(BaseModel):
 
 
 def phase_for(index: int, total: int) -> str:
-    """Map a paragraph index onto the five-phase curve; the last is always the residue."""
+    """Map a paragraph index onto the five-phase curve; the last is always the residue.
+
+    Args:
+        index: The paragraph's index, from 0.
+        total: The paragraph count.
+
+    Returns:
+        The phase.
+    """
     if total <= 1:
         return PHASES[0]
     if index >= total - 1:
@@ -76,15 +105,35 @@ def phase_for(index: int, total: int) -> str:
 
 
 def register_for(spec: ConstraintSpec, index: int) -> str:
-    """LR rotation — a register never persists into the next paragraph."""
+    """LR rotation — a register never persists into the next paragraph.
+
+    Args:
+        spec: The compiled rules, with the register palette.
+        index: The paragraph's index.
+
+    Returns:
+        The paragraph's register.
+    """
     return spec.registers[index % len(spec.registers)]
 
 
 def memory_note_for(
     world: WorldState, index: int, phase: str, *, destabilize: bool
 ) -> str | None:
-    """MF: objects carry continuity. Under a stable world that means recurrence; once the
-    destabilization dial is up, memory starts disagreeing with the world."""
+    """MF: objects carry continuity.
+
+    Under a stable world that means recurrence; once the destabilization dial is up,
+    memory starts disagreeing with the world.
+
+    Args:
+        world: The world state.
+        index: The paragraph's index.
+        phase: Its phase.
+        destabilize: Whether the destabilization dial is up.
+
+    Returns:
+        The note for the renderer, or None for a paragraph that gets none.
+    """
     if not world.objects:
         return None
     obj = world.objects[index % len(world.objects)]
@@ -105,6 +154,17 @@ def memory_note_for(
 
 
 def objects_seen_in(world: WorldState, text: str) -> list[str]:
+    """List the world's objects a paragraph mentions.
+
+    An object counts when any word of its name longer than three letters is in the text.
+
+    Args:
+        world: The world state.
+        text: The paragraph.
+
+    Returns:
+        The objects mentioned, in world order.
+    """
     low = text.lower()
     return [
         o for o in world.objects
@@ -139,7 +199,19 @@ _RENDER_SYSTEM = (
 
 
 def seed_world(client: Any, situation: str, model: str) -> WorldState:
-    """WS: 3–7 concrete facts and at least two physical objects."""
+    """WS: 3–7 concrete facts and at least two physical objects.
+
+    Args:
+        client: The Anthropic client.
+        situation: The situation to seed from.
+        model: The model to ask.
+
+    Returns:
+        The world state.
+
+    Raises:
+        EngineError: If the call fails or returns no facts.
+    """
     try:
         resp = client.messages.parse(
             model=model,
@@ -159,7 +231,7 @@ def seed_world(client: Any, situation: str, model: str) -> WorldState:
         )
     except Exception as e:  # noqa: BLE001 — surface SDK/transport errors uniformly
         raise EngineError(f"world seeding failed: {e}") from e
-    world = getattr(resp, "parsed_output", None)
+    world: WorldState | None = getattr(resp, "parsed_output", None)
     if world is None or not world.facts:
         raise EngineError("world seeding returned no structured output")
     return world
@@ -202,6 +274,19 @@ def _render_prompt(
 
 
 def render_paragraph(client: Any, model: str, prompt: str) -> str:
+    """Render one paragraph of prose from its prompt.
+
+    Args:
+        client: The Anthropic client.
+        model: The rendering model.
+        prompt: The paragraph's prompt.
+
+    Returns:
+        The prose.
+
+    Raises:
+        EngineError: If the call fails or returns no prose.
+    """
     try:
         resp = client.messages.create(
             model=model,
@@ -228,8 +313,24 @@ def generate(
     client: Any | None = None,
     model: str | None = None,
 ) -> GenerationRun:
-    """Compile the dials, seed the world, then render paragraph by paragraph, advancing
-    the state machine between steps."""
+    """Compile the dials, seed the world, then render paragraph by paragraph.
+
+    The state machine advances between steps.
+
+    Args:
+        dials: The dials.
+        situation: What the prose is about.
+        paragraphs: How many paragraphs to render.
+        client: The Anthropic client; built from the configured key when omitted.
+        model: The rendering model; defaults to the configured renderer.
+
+    Returns:
+        The run.
+
+    Raises:
+        EngineError: If the situation is empty, the paragraph count is below 1, the API
+            key is missing, or a call fails.
+    """
     if not situation.strip():
         raise EngineError("situation is required")
     if paragraphs < 1:

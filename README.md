@@ -105,7 +105,7 @@ See [docs/reliability-notes.md](docs/reliability-notes.md) for what these number
 npm run setup   # once: backend `uv sync` + frontend `npm install`
 npm run dev     # backend (:8000) + frontend (:5173, proxies /api to the backend)
 npm test        # backend pytest + frontend vitest
-npm run lint    # ruff + oxlint
+npm run lint    # backend: ruff, pydoclint, mypy --strict; web: oxlint + ESLint (TSDoc)
 npm run build   # frontend production build
 ```
 

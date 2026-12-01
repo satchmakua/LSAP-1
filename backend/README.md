@@ -7,7 +7,9 @@ with [uv](https://docs.astral.sh/uv/).
 uv sync                                   # create venv + install deps
 uv run uvicorn lsap.api.app:app --reload  # dev server on :8000
 uv run pytest                             # tests
-uv run ruff check .                       # lint
+uv run ruff check .                       # lint, docstrings included (Google style)
+uv run pydoclint src scripts              # docstrings match the signatures
+uv run mypy                               # type-check (strict)
 ```
 
 ## Package map (mirrors DESIGN.md §5)

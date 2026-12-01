@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -42,6 +43,14 @@ def _hash_id(text: str) -> str:
 
 
 class RateRequest(BaseModel):
+    """A request to rate pasted prose.
+
+    Attributes:
+        text: The prose to rate.
+        title: A title, slugged into the segment id when no id is given.
+        segment_id: The id to store it under; derived from the title or text when omitted.
+        rater: The model rater, an alias or a full model id.
+    """
     text: str
     title: str | None = None
     segment_id: str | None = None
@@ -49,24 +58,57 @@ class RateRequest(BaseModel):
 
 
 class RateResponse(BaseModel):
+    """A stored rating, with the segment it belongs to.
+
+    Attributes:
+        rating: The rating.
+        segment_id: The segment's id.
+        word_count: The segment's length in words.
+    """
     rating: Rating
     segment_id: str
     word_count: int
 
 
 @app.get("/health")
-def health() -> dict:
+def health() -> dict[str, Any]:
+    """Report that the service is up, and how many axes it loaded.
+
+    \f
+    Returns:
+        The status, the service's name and the axis count.
+    """  # noqa: D301
     return {"status": "ok", "service": "lsap-1", "axes_loaded": len(_AXES)}
 
 
 @app.get("/api/axes")
 def axes() -> list[AxisDef]:
-    """The 30 observable-feature axes (blueprint §6)."""
+    """The 30 observable-feature axes (blueprint §6).
+
+    \f
+    Returns:
+        The axis registry, in field order.
+    """  # noqa: D301
     return _AXES
 
 
 @app.post("/api/rate")
 def rate_segment(req: RateRequest) -> RateResponse:
+    """Rate a pasted segment with a model rater, and store the segment and its rating.
+
+    The segment id is the one given, else a slug of the title, else a hash of the text.
+
+    \f
+    Args:
+        req: The text, an optional title or segment id, and the rater.
+
+    Returns:
+        The rating, the segment's id and its word count.
+
+    Raises:
+        HTTPException: 400 when the text is empty or the rater fails; 409 when the id
+            already stores different text.
+    """  # noqa: D301
     text = req.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="text is required")
@@ -110,12 +152,26 @@ def rate_segment(req: RateRequest) -> RateResponse:
 
 
 class ManualScore(BaseModel):
+    """One axis's score in a human rating.
+
+    Attributes:
+        axis_id: The axis.
+        value: The score: 1 to 7, or the 1-based choice for a forced-choice axis.
+        confidence: The rater's confidence, 1 to 5.
+    """
     axis_id: str
     value: int
     confidence: int
 
 
 class ManualRateRequest(BaseModel):
+    """A human rating of an existing corpus segment.
+
+    Attributes:
+        segment_id: The segment.
+        rater_name: The person's handle; "sh" is stored as rater "human:sh".
+        scores: A score for every axis.
+    """
     segment_id: str
     rater_name: str  # a person's handle, e.g. "sh" -> rater_id "human:sh"
     scores: list[ManualScore]
@@ -123,10 +179,23 @@ class ManualRateRequest(BaseModel):
 
 @app.post("/api/rate/manual")
 def rate_manual(req: ManualRateRequest) -> RateResponse:
-    """Persist a HUMAN rating of an existing corpus segment (M7). No model call — the
-    scores come from a person applying the manual. Stored as `rater_id: "human:<name>"`
-    so the reliability report can compare human↔model (Charter P2: where they diverge
-    is data, not error)."""
+    """Persist a HUMAN rating of an existing corpus segment (M7).
+
+    No model call — the scores come from a person applying the manual. Stored as
+    `rater_id: "human:<name>"` so the reliability report can compare human↔model
+    (Charter P2: where they diverge is data, not error).
+
+    \f
+    Args:
+        req: The segment, the rater's handle and their scores.
+
+    Returns:
+        The rating, the segment's id and its word count.
+
+    Raises:
+        HTTPException: 404 when the segment isn't in the corpus; 400 when the handle is
+            empty or the scores are incomplete.
+    """  # noqa: D301
     seg = storage.load_segment(req.segment_id)
     if seg is None:
         raise HTTPException(
@@ -157,12 +226,30 @@ def rate_manual(req: ManualRateRequest) -> RateResponse:
 
 
 @app.get("/api/segments")
-def get_segments() -> list[dict]:
+def get_segments() -> list[dict[str, Any]]:
+    """List the corpus segments with their word counts, sources and raters.
+
+    \f
+    Returns:
+        One summary per segment, in id order.
+    """  # noqa: D301
     return storage.list_segments()
 
 
 @app.get("/api/segments/{segment_id}")
-def get_segment(segment_id: str) -> dict:
+def get_segment(segment_id: str) -> dict[str, Any]:
+    """Return one segment's text and frontmatter, with every rating stored for it.
+
+    \f
+    Args:
+        segment_id: The segment.
+
+    Returns:
+        The segment, with its ratings under `ratings`.
+
+    Raises:
+        HTTPException: 404 when the segment isn't in the corpus.
+    """  # noqa: D301
     seg = storage.load_segment(segment_id)
     if seg is None:
         raise HTTPException(status_code=404, detail="segment not found")
@@ -184,8 +271,16 @@ def _projection() -> ProjectionModel:
 
 
 @app.get("/api/cspace")
-def cspace() -> dict:
-    """The fitted C-space map: factors (derived label + variance) and the corpus points."""
+def cspace() -> dict[str, Any]:
+    """The fitted C-space map: factors (derived label + variance) and the corpus points.
+
+    Answers 409 when no projection has been fitted yet.
+
+    \f
+    Returns:
+        The factors, the residual, the segment count, and each fitted segment's
+        coordinates, profile and pair.
+    """  # noqa: D301
     m = _projection()
     return {
         "factors": m.factors,
@@ -204,8 +299,21 @@ def cspace() -> dict:
 
 
 @app.get("/api/segments/{segment_id}/projection")
-def segment_projection(segment_id: str, k: int = 5) -> dict:
-    """Project a rated segment into C-space and return its nearest corpus neighbours."""
+def segment_projection(segment_id: str, k: int = 5) -> dict[str, Any]:
+    """Project a rated segment into C-space and return its nearest corpus neighbours.
+
+    \f
+    Args:
+        segment_id: The segment.
+        k: How many neighbours to return.
+
+    Returns:
+        The segment's id, its C-space vector and its nearest neighbours.
+
+    Raises:
+        HTTPException: 404 when the segment has no ratings to project; 409 when no
+            projection has been fitted.
+    """  # noqa: D301
     m = _projection()
     # Consensus from the cohort and rater panel the frame was fitted on (older models
     # carry neither and fall back to the segment's newest ratings from every rater) —
@@ -233,18 +341,43 @@ def segment_projection(segment_id: str, k: int = 5) -> dict:
 
 
 class GenerateRequest(BaseModel):
+    """A request to the generative engine.
+
+    Attributes:
+        dials: The five operator dials and the optional style seed.
+        situation: What the prose is about.
+        paragraphs: How many paragraphs to render, 1 to 8.
+    """
     dials: Dials
     situation: str
     paragraphs: int = 5
 
 
 @app.get("/api/presets")
-def presets() -> list[dict]:
+def presets() -> list[dict[str, Any]]:
+    """List the engine's dial presets.
+
+    \f
+    Returns:
+        Each preset's id, name, description and dials.
+    """  # noqa: D301
     return [p.model_dump() for p in load_presets()]
 
 
 @app.post("/api/generate")
 def generate(req: GenerateRequest) -> GenerationRun:
+    """Generate prose from the dials: compile them, seed a world, render each paragraph.
+
+    \f
+    Args:
+        req: The dials, the situation and the paragraph count (1 to 8).
+
+    Returns:
+        The run: the dials, the compiled rules, the world and every paragraph.
+
+    Raises:
+        HTTPException: 400 when the paragraph count is out of range or the engine fails.
+    """  # noqa: D301
     if not 1 <= req.paragraphs <= 8:
         raise HTTPException(status_code=400, detail="paragraphs must be between 1 and 8")
     try:
