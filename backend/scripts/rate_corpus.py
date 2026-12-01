@@ -1,4 +1,5 @@
 """Rate the M2 pilot corpus with both raters (Opus 4.8 + Haiku 4.5), concurrently.
+
 Appends one rating per (segment, rater) to `ratings/<id>.jsonl`. Resumable: skips any
 (segment, rater) already rated unless --force.
 
@@ -30,6 +31,13 @@ def _client() -> anthropic.Anthropic:
 
 
 def main() -> None:
+    """Rate each pilot segment with both raters, skipping pairs already rated.
+
+    Exits with status 1 if any rating failed.
+
+    Raises:
+        SystemExit: If there are no pilot segments.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--force", action="store_true")
@@ -96,8 +104,8 @@ def main() -> None:
 
     print(f"\ndone: {len(done)} ok, {len(failed)} failed")
     if failed:
-        for sid, model, e in failed:
-            print(f"  failed: {sid} {model}: {e}")
+        for sid, model, err in failed:
+            print(f"  failed: {sid} {model}: {err}")
         sys.exit(1)
 
 

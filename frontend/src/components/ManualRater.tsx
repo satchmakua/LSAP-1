@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import {
   fetchSegment,
   fetchSegments,
@@ -69,7 +69,11 @@ function readDraft(segmentId: string): Entries {
   }
 }
 
-/** A short code that says nothing about the segment (FNV-1a over the id). */
+/**
+ * A short code that says nothing about the segment (FNV-1a over the id).
+ *
+ * @param id - The segment's id.
+ */
 function opaqueCode(id: string): string {
   let h = 0x811c9dc5
   for (let i = 0; i < id.length; i++) {
@@ -77,6 +81,12 @@ function opaqueCode(id: string): string {
     h = Math.imul(h, 0x01000193)
   }
   return (h >>> 0).toString(16).toUpperCase().padStart(8, '0').slice(0, 5)
+}
+
+/** Props for {@link ManualRater}. */
+export interface ManualRaterProps {
+  /** The axis registry; null while it loads. */
+  axes: AxisDef[] | null
 }
 
 /**
@@ -90,7 +100,7 @@ function opaqueCode(id: string): string {
  * `baroque-memory` or an author's name would prime the very judgments being measured),
  * and no model score is ever shown here.
  */
-export function ManualRater({ axes }: { axes: AxisDef[] | null }) {
+export function ManualRater({ axes }: ManualRaterProps): ReactElement {
   const [segments, setSegments] = useState<SegmentSummary[]>([])
   const [segmentId, setSegmentId] = useState('')
   const [text, setText] = useState('')

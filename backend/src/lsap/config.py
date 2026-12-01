@@ -1,5 +1,7 @@
-"""Runtime configuration. Reads `backend/.env` (see `.env.example`) or the process
-environment; secrets are never hardcoded. `ANTHROPIC_API_KEY` maps to `anthropic_api_key`.
+"""Runtime configuration, read from `backend/.env` or the process environment.
+
+See `.env.example`; secrets are never hardcoded. `ANTHROPIC_API_KEY` maps to
+`anthropic_api_key`.
 """
 
 from __future__ import annotations
@@ -13,6 +15,15 @@ _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"  # -> backend/.env
 
 
 class Settings(BaseSettings):
+    """The backend's settings: the API key, and the Claude model each role uses.
+
+    Attributes:
+        model_config: Read `backend/.env`, ignoring keys that aren't settings.
+        anthropic_api_key: The Anthropic API key; empty when unset.
+        rater_model: The canonical rater.
+        second_rater_model: The cheaper rater, for convergence checks.
+        renderer_model: The engine's rendering model.
+    """
     model_config = SettingsConfigDict(env_file=str(_ENV_FILE), extra="ignore")
 
     # Claude models (see the Anthropic API docs for current IDs).

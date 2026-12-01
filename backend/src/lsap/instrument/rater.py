@@ -1,5 +1,6 @@
-"""The L1 rater — turns a prose segment into a validated `Rating` via Claude structured
-output under the frozen manual (DESIGN.md §4.1, §6.1).
+"""The L1 rater: a prose segment in, a validated `Rating` out (DESIGN.md §4.1, §6.1).
+
+It scores through Claude structured output, under the frozen manual.
 
 The output schema is a `scores` list of `{axis_id, value, confidence}` objects, where
 `axis_id` is a `Literal` enum of the 30 axis ids. A flat list (rather than an object with
@@ -16,7 +17,7 @@ Interpretation space: this module must NEVER be imported by `lsap.engine`
 from __future__ import annotations
 
 import os
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, create_model
 
@@ -53,6 +54,14 @@ class RaterError(RuntimeError):
 
 
 def resolve_model(rater: str) -> str:
+    """Resolve a rater alias to its full model id.
+
+    Args:
+        rater: An alias, or a full model id.
+
+    Returns:
+        The model id; anything that isn't an alias comes back as given.
+    """
     return _MODEL_ALIASES.get(rater, rater)
 
 
@@ -63,9 +72,18 @@ def _supports_adaptive_thinking(model: str) -> bool:
 # Dynamic output schema --------------------------------------------------------------
 
 def build_rater_output_model(axes: list[AxisDef]) -> type[BaseModel]:
-    """A `{scores: list[{axis_id, value, confidence}]}` model. `axis_id` is a Literal enum
-    of the 30 ids; a flat list keeps the strict-output grammar under Anthropic's size cap
-    (an object with 30 required properties, or per-axis int-enums, exceeds it)."""
+    """A `{scores: list[{axis_id, value, confidence}]}` model, for structured output.
+
+    `axis_id` is a Literal enum of the 30 ids; a flat list keeps the strict-output grammar
+    under Anthropic's size cap (an object with 30 required properties, or per-axis
+    int-enums, exceeds it).
+
+    Args:
+        axes: The axis registry.
+
+    Returns:
+        The output model.
+    """
     axis_ids = tuple(a.id for a in axes)
     scored_axis = create_model(
         "ScoredAxis",
@@ -73,7 +91,8 @@ def build_rater_output_model(axes: list[AxisDef]) -> type[BaseModel]:
         value=(int, ...),
         confidence=(int, ...),
     )
-    return create_model("RaterOutput", scores=(list[scored_axis], ...))
+    # A model built at run time is a value, which mypy can't use as a type argument.
+    return create_model("RaterOutput", scores=(list[scored_axis], ...))  # type: ignore[valid-type]
 
 
 def build_rating(
@@ -85,10 +104,26 @@ def build_rating(
     created_at: str,
     axes_version: int,
 ) -> Rating:
-    """Assemble a canonical `Rating` from `{axis_id: (value, confidence)}`. Checks that
-    every axis is present and clamps values; forced-choice values are the 1-based index
-    into `choices`. Shared by the model rater (`to_rating`) and the human/manual path so
-    both carry the same completeness and range guarantees."""
+    """Assemble a canonical `Rating` from `{axis_id: (value, confidence)}`.
+
+    Checks that every axis is present and clamps values; forced-choice values are the
+    1-based index into `choices`. Shared by the model rater (`to_rating`) and the
+    human/manual path so both carry the same completeness and range guarantees.
+
+    Args:
+        raw_scores: The value and confidence for each axis.
+        axes: The axis registry.
+        segment_id: The segment rated.
+        rater_id: Who rated it.
+        created_at: When, as ISO 8601.
+        axes_version: The anchor cohort it was scored under.
+
+    Returns:
+        The rating.
+
+    Raises:
+        RaterError: If an axis is missing.
+    """
     scores: list[AxisScore] = []
     for a in axes:
         sub = raw_scores.get(a.id)
@@ -121,9 +156,21 @@ def to_rating(
     created_at: str,
     axes_version: int,
 ) -> Rating:
-    """Convert the model's structured output into the canonical `Rating`."""
+    """Convert the model's structured output into the canonical `Rating`.
+
+    Args:
+        output: The parsed output, an instance of `build_rater_output_model`'s model.
+        axes: The axis registry.
+        segment_id: The segment rated.
+        rater_id: The rater's model id.
+        created_at: When, as ISO 8601.
+        axes_version: The anchor cohort it was scored under.
+
+    Returns:
+        The rating.
+    """
     return build_rating(
-        {s.axis_id: (s.value, s.confidence) for s in output.scores},
+        {s.axis_id: (s.value, s.confidence) for s in cast(Any, output).scores},
         axes=axes,
         segment_id=segment_id,
         rater_id=rater_id,
@@ -155,6 +202,17 @@ Return a `scores` list with exactly one entry per axis — all 30 — each with
 
 
 def build_manual(axes: list[AxisDef]) -> str:
+    """Write the manual the rater scores under: the golden rules, then every axis.
+
+    Each axis comes with its definition, its scale anchors or numbered choices, and what
+    to watch for.
+
+    Args:
+        axes: The axis registry.
+
+    Returns:
+        The manual's text.
+    """
     lines = [_GOLDEN_RULES, "\nThe 30 axes:"]
     for a in axes:
         head = f"\n[{a.id}] {a.name} — {a.definition}"
@@ -194,8 +252,26 @@ def rate(
     axes_version: int | None = None,
 ) -> Rating:
     """Score `segment_text` on all 30 axes with model `rater` (alias or full id).
+
     The rating is stamped with `axes_version` (default: the registry's current one), so
-    ratings scored under different anchors can never be silently pooled."""
+    ratings scored under different anchors can never be silently pooled.
+
+    Args:
+        segment_id: The segment.
+        segment_text: Its text.
+        rater: The model, an alias or a full id.
+        axes: The axis registry.
+        created_at: When, as ISO 8601.
+        client: The Anthropic client; built from the configured key when omitted.
+        axes_version: The anchor cohort; defaults to the registry's current version.
+
+    Returns:
+        The rating.
+
+    Raises:
+        RaterError: If the text is empty, the API key is missing, the call fails, or no
+            structured output comes back.
+    """
     if not segment_text.strip():
         raise RaterError("segment text is empty")
     if axes_version is None:

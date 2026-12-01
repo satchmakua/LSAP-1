@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -25,18 +26,42 @@ _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
 def data_dir() -> Path:
+    """Return the data root: `LSAP_DATA_DIR` if set, else the repository root.
+
+    Returns:
+        The directory.
+    """
     return Path(os.environ.get("LSAP_DATA_DIR", str(_REPO_ROOT)))
 
 
 def ratings_dir() -> Path:
+    """Return the directory of rating files.
+
+    Returns:
+        `ratings/` under the data root.
+    """
     return data_dir() / "ratings"
 
 
 def corpus_dir() -> Path:
+    """Return the directory of segment files.
+
+    Returns:
+        `corpus/` under the data root.
+    """
     return data_dir() / "corpus"
 
 
 def slugify(title: str, *, fallback: str) -> str:
+    """Turn a title into a segment id: lowercased, each run of other characters a hyphen.
+
+    Args:
+        title: The title.
+        fallback: The id to use when the title leaves nothing.
+
+    Returns:
+        The slug, or `fallback`.
+    """
     slug = _SLUG_RE.sub("-", title.strip().lower()).strip("-")
     return slug or fallback
 
@@ -44,6 +69,14 @@ def slugify(title: str, *, fallback: str) -> str:
 # ---- ratings (append-only JSONL) ----------------------------------------------------
 
 def save_rating(rating: Rating) -> Path:
+    """Append a rating to its segment's file.
+
+    Args:
+        rating: The rating.
+
+    Returns:
+        The file's path.
+    """
     d = ratings_dir()
     d.mkdir(parents=True, exist_ok=True)
     fp = d / f"{rating.segment_id}.jsonl"
@@ -53,6 +86,14 @@ def save_rating(rating: Rating) -> Path:
 
 
 def load_ratings(segment_id: str) -> list[Rating]:
+    """Load every rating stored for a segment, oldest first.
+
+    Args:
+        segment_id: The segment.
+
+    Returns:
+        The ratings; empty when there are none.
+    """
     fp = ratings_dir() / f"{segment_id}.jsonl"
     if not fp.exists():
         return []
@@ -69,7 +110,15 @@ def latest_ratings(segment_id: str, *, axes_version: int | None = None) -> dict[
     The file is append-only, so file order is chronological — the last rating a rater
     wrote supersedes its earlier ones. Ratings from different `axes_version` cohorts are
     never pooled (a re-anchored axis changes what a score means): pass `axes_version` to
-    select a cohort, or None for the newest version present in this segment's file."""
+    select a cohort, or None for the newest version present in this segment's file.
+
+    Args:
+        segment_id: The segment.
+        axes_version: The cohort; None for the newest one in the file.
+
+    Returns:
+        Each rater's effective rating, by rater id; empty when the segment has none.
+    """
     ratings = load_ratings(segment_id)
     if not ratings:
         return {}
@@ -81,7 +130,17 @@ def latest_ratings(segment_id: str, *, axes_version: int | None = None) -> dict[
 # ---- corpus (markdown + YAML frontmatter) -------------------------------------------
 
 def save_segment(segment_id: str, text: str, *, source: str, created_at: str) -> Path:
-    """Write the segment text once (first rating wins); returns the file path either way."""
+    """Write the segment text once (first rating wins).
+
+    Args:
+        segment_id: The segment.
+        text: Its text.
+        source: Where it came from, for the frontmatter.
+        created_at: When, as ISO 8601.
+
+    Returns:
+        The file's path, whether it was written now or already existed.
+    """
     d = corpus_dir()
     d.mkdir(parents=True, exist_ok=True)
     fp = d / f"{segment_id}.md"
@@ -98,7 +157,15 @@ def save_segment(segment_id: str, text: str, *, source: str, created_at: str) ->
     return fp
 
 
-def load_segment(segment_id: str) -> dict | None:
+def load_segment(segment_id: str) -> dict[str, Any] | None:
+    """Load a segment's frontmatter and text.
+
+    Args:
+        segment_id: The segment.
+
+    Returns:
+        The frontmatter with `id` and `text` added, or None if there is no such segment.
+    """
     fp = corpus_dir() / f"{segment_id}.md"
     if not fp.exists():
         return None
@@ -107,11 +174,16 @@ def load_segment(segment_id: str) -> dict | None:
     return {**front, "id": segment_id, "text": body}
 
 
-def list_segments() -> list[dict]:
+def list_segments() -> list[dict[str, Any]]:
+    """Summarize every segment in the corpus.
+
+    Returns:
+        Per segment, in id order: its id, word count, source, rater ids and rating count.
+    """
     d = corpus_dir()
     if not d.exists():
         return []
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     for fp in sorted(d.glob("*.md")):
         seg_id = fp.stem
         front, _ = _split_frontmatter(fp.read_text(encoding="utf-8"))
@@ -129,10 +201,18 @@ def list_segments() -> list[dict]:
 
 
 def word_count(text: str) -> int:
+    """Count a text's words, split on whitespace.
+
+    Args:
+        text: The text.
+
+    Returns:
+        The count.
+    """
     return len(text.split())
 
 
-def _split_frontmatter(raw: str) -> tuple[dict, str]:
+def _split_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
     if raw.startswith("---"):
         parts = raw.split("---", 2)
         if len(parts) == 3:

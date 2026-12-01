@@ -1,7 +1,9 @@
-"""Generate the M2 pilot corpus: one original ~1,200-word segment per spec, spanning the
-axis contrast space, each written by Claude to a purely structural brief (no author
-imitation — Charter P7). Writes `corpus/<id>.md` with `source: pilot` frontmatter.
-Idempotent: skips segments already present (use --force to regenerate).
+"""Generate the M2 pilot corpus: one original ~1,200-word segment per spec.
+
+The segments span the axis contrast space, each written by Claude to a purely
+structural brief (no author imitation — Charter P7). Writes `corpus/<id>.md` with
+`source: pilot` frontmatter. Idempotent: skips segments already present (use --force
+to regenerate).
 
     .venv/Scripts/python.exe scripts/generate_corpus.py [--workers N] [--only a,b] [--force]
 """
@@ -14,6 +16,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import anthropic
 import yaml
@@ -39,7 +42,16 @@ def _client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=key)
 
 
-def generate_one(client: anthropic.Anthropic, spec: dict) -> str:
+def generate_one(client: anthropic.Anthropic, spec: dict[str, Any]) -> str:
+    """Ask Claude for one segment, written to a spec's structural brief.
+
+    Args:
+        client: The Anthropic client.
+        spec: The spec: its id, profile, situation and pair.
+
+    Returns:
+        The prose.
+    """
     prompt = (
         f"Target structural profile:\n{spec['profile']}\n\n"
         f"Situation to write:\n{spec['situation']}\n\n"
@@ -56,7 +68,16 @@ def generate_one(client: anthropic.Anthropic, spec: dict) -> str:
     return "".join(b.text for b in resp.content if b.type == "text").strip()
 
 
-def write_segment(spec: dict, text: str) -> Path:
+def write_segment(spec: dict[str, Any], text: str) -> Path:
+    """Write a generated segment to the corpus, with its spec in the frontmatter.
+
+    Args:
+        spec: The spec it was written to.
+        text: The prose.
+
+    Returns:
+        The file's path.
+    """
     d = storage.corpus_dir()
     d.mkdir(parents=True, exist_ok=True)
     front = {
@@ -75,6 +96,10 @@ def write_segment(spec: dict, text: str) -> Path:
 
 
 def main() -> None:
+    """Generate each spec's segment that isn't in the corpus yet, several at a time.
+
+    Exits with status 1 if any segment failed.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--only", default="")
@@ -94,7 +119,7 @@ def main() -> None:
     print(f"generating {len(specs)} segments with {MODEL} ({args.workers} workers)…", flush=True)
     client = _client()
 
-    def work(spec: dict) -> tuple[str, int, Path]:
+    def work(spec: dict[str, Any]) -> tuple[str, int, Path]:
         text = generate_one(client, spec)
         fp = write_segment(spec, text)
         return spec["id"], len(text.split()), fp
@@ -115,8 +140,8 @@ def main() -> None:
 
     print(f"\ndone: {len(done)} ok, {len(failed)} failed")
     if failed:
-        for sid, e in failed:
-            print(f"  failed: {sid}: {e}")
+        for sid, err in failed:
+            print(f"  failed: {sid}: {err}")
         sys.exit(1)
 
 

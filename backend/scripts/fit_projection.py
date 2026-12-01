@@ -15,8 +15,9 @@ from lsap.coordinates.projection import fit_from_storage
 
 
 def main() -> None:
+    """Fit the projection over the rated corpus, save it, and print its factors."""
     try:  # Windows consoles default to cp1252
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     except Exception:  # noqa: BLE001
         pass
 

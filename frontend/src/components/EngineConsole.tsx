@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import {
   fetchPresets,
   generateProse,
@@ -21,10 +21,20 @@ const DIALS: { key: keyof EngineDials; label: string }[] = [
 
 const DEFAULT: EngineDials = { c1: 0.5, c2: 0.4, c3: 0.6, c4: 0.4, c5: 0.4 }
 
+/** Props for {@link EngineConsole}. */
+export interface EngineConsoleProps {
+  /** The axis registry, for showing the re-rated scores; null while it loads. */
+  axes: AxisDef[] | null
+}
+
 // Mirrors the backend band thresholds (display only — the server recompiles authoritatively).
 const band = (v: number) => (v < 0.25 ? 'low' : v < 0.55 ? 'med' : v < 0.85 ? 'high' : 'extreme')
 
-export function EngineConsole({ axes }: { axes: AxisDef[] | null }) {
+/**
+ * The Engine tab: set the dials or pick a preset, generate prose, and re-rate it through
+ * the instrument.
+ */
+export function EngineConsole({ axes }: EngineConsoleProps): ReactElement {
   const [presets, setPresets] = useState<EnginePreset[]>([])
   const [dials, setDials] = useState<EngineDials>(DEFAULT)
   const [situation, setSituation] = useState('A man returns to an apartment he has not visited in months.')

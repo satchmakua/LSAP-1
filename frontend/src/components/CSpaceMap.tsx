@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactElement } from 'react'
 import type { CNeighbor, CSpace } from '../api'
 
 const W = 560
@@ -8,15 +8,25 @@ const PAD = 46
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`
 const short = (s: string, n = 70) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
+/** Props for {@link CSpaceMap}. */
+export interface CSpaceMapProps {
+  /** The fitted map. */
+  cspace: CSpace
+  /** A projected segment to mark, if any. */
+  highlight?: { segment_id: string; coords: number[] } | null
+  /** The projected segment's nearest neighbours, to mark too. */
+  neighbors?: CNeighbor[]
+}
+
+/**
+ * The C-space map: the fitted corpus plotted on two chosen factors, with a projected
+ * segment and its neighbours marked.
+ */
 export function CSpaceMap({
   cspace,
   highlight,
   neighbors,
-}: {
-  cspace: CSpace
-  highlight?: { segment_id: string; coords: number[] } | null
-  neighbors?: CNeighbor[]
-}) {
+}: CSpaceMapProps): ReactElement {
   const [xi, setXi] = useState(0)
   const [yi, setYi] = useState(cspace.factors.length > 1 ? 1 : 0)
 
