@@ -22,7 +22,7 @@ jobs:
       - name: Lint
         run: uv run ruff check .
       - name: Docstrings
-        run: uv run pydoclint src scripts
+        run: uvx --from 'pydoclint>=0.12,<0.13' pydoclint src scripts  # own env: clashes with anthropic
       - name: Typecheck
         run: uv run mypy
       - name: Test
