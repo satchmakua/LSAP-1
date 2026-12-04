@@ -11,8 +11,6 @@
 
 ## 0. What this document is
 
-You have three sprawling draft files — hundreds of iterations run through various models. They contain a real idea buried under heavy redundancy, several genuinely sharp self-critiques, and a lot of the same insight restated in slightly different words. This blueprint keeps the ore and discards the chaff. It does three things:
-
 1. **Names the single unifying architecture** that the drafts were circling but never stated cleanly (Part I).
 2. **Fixes the epistemology** — the drafts oscillate between "this is a science of literature" and "no it isn't." That oscillation is resolved here by assigning *different truth-claims to different layers* (the Epistemic Charter, §3).
 3. **Gives you a buildable path** — phase-gated, with explicit exit criteria and a repository structure (Part VI).
